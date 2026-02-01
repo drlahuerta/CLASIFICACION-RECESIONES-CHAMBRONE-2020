@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clasificador GRD (recesión no proximal)</title>
+  <style>
+    :root { --border:#e5e7eb; --muted:#6b7280; --bg:#ffffff; --warn:#fff7ed; --warnb:#fdba74; --ok:#ecfeff; --okb:#67e8f9; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background: var(--bg); margin: 0; color:#111827; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 24px; }
+    h1 { font-size: 28px; margin: 0 0 6px; }
+    .subtitle { color: var(--muted); margin: 0 0 8px; line-height: 1.4; }
+    .meta { color: var(--muted); margin: 0 0 18px; font-size: 12px; }
+    .grid { display: grid; gap: 14px; }
+    .card { border: 1px solid var(--border); border-radius: 16px; padding: 16px; background:#fff; }
+    .card h2 { font-size: 18px; margin: 0 0 12px; }
+    label { display:block; font-weight: 600; margin: 12px 0 6px; }
+    select, input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+    .row { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .actions { display:flex; gap: 10px; flex-wrap: wrap; }
+    button { border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; font-weight: 700; cursor: pointer; background:#fff; }
+    button.primary { background:#111827; color:#fff; border-color:#111827; }
+    .hidden { display:none; }
+    .alert { border-radius: 14px; padding: 12px; border: 1px solid; }
+    .alert.warn { background: var(--warn); border-color: var(--warnb); }
+    .alert.ok { background: var(--ok); border-color: var(--okb); }
+    .result { font-size: 22px; font-weight: 800; margin: 6px 0 10px; }
+    ul { margin: 8px 0 0; padding-left: 18px; }
+    .fine { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .divider { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px; }
+    @media (max-width: 720px) { .row { grid-template-columns: 1fr; } }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <h1>Clasificador GRD</h1>
+    <p class="subtitle">
+      Clasificación de recesiones gingivales <b>no proximales</b> basada estrictamente en el sistema GRD del artículo.
+      El tamaño/forma/profundidad de la recesión <b>no</b> forma parte de esta clasificación.
+    </p>
+    <p class="meta"><b>Autor de la app:</b> @dr.lahuerta · <b>Base científica:</b> únicamente el artículo de Chambrone &amp; Avila‑Ortiz.</p>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1) Tipo de defecto (GRD)</h2>
+
+        <label for="surface">Localización de la recesión</label>
+        <select id="surface">
+          <option value="vestibular" selected>Recesión vestibular</option>
+          <option value="palatina">Recesión palatina</option>
+        </select>
+
+        <label for="interproxLoss">¿Existe pérdida ósea/insertiva interproximal adyacente?</label>
+        <select id="interproxLoss">
+          <option value="no" selected>No</option>
+          <option value="si">Sí</option>
+        </select>
+
+        <div id="relationBlock" class="hidden">
+          <label for="relation">
+            Relación del nivel de inserción clínica medio-bucal/lingual respecto al nivel óseo interproximal más apical
+          </label>
+          <select id="relation">
+            <option value="mid_more_apical" selected>
+              El nivel de inserción clínica medio-bucal/lingual está MÁS apical
+            </option>
+            <option value="mid_same_or_coronal">
+              El nivel de inserción clínica medio-bucal/lingual está a la misma altura o CORONAL
+            </option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2) Fenotipo periodontal (Subtipo)</h2>
+
+        <div class="row">
+          <div>
+            <label for="ag">Encía adherida (mm)</label>
+            <input id="ag" type="number" inputmode="decimal" step="0.1" min="0" placeholder="Ej: 0.5" />
+            <div class="hint">Punto de corte: 1 mm.</div>
+          </div>
+
+          <div>
+            <label for="gt">Grosor gingival (mm)</label>
+            <input id="gt" type="number" inputmode="decimal" step="0.1" min="0" placeholder="Ej: 0.8" />
+            <div class="hint">Punto de corte: 1 mm.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="btnClassify">Clasificar</button>
+        <button id="btnReset">Reset</button>
+      </div>
+
+      <div id="errors" class="card hidden">
+        <div class="alert warn">
+          <b>Datos incompletos / inválidos</b>
+          <ul id="errorsList"></ul>
+        </div>
+      </div>
+
+      <div id="output" class="card hidden">
+        <div id="palatalWarning" class="alert warn hidden" style="margin-bottom:12px;">
+          <b>Aviso: recesión palatina</b><br/>
+          <span class="fine">En recesiones palatinas, las opciones de cobertura radicular son limitadas según el artículo.</span>
+        </div>
+
+        <div>
+          <div class="fine">Resultado</div>
+          <div class="result" id="finalCode">—</div>
+          <div class="alert ok" id="expectation">—</div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <b>Orientación terapéutica según GRD</b>
+          <p class="fine" id="therapy" style="margin-top:6px;">—</p>
+        </div>
+
+        <p class="fine" style="margin-top:12px;">
+          Nota: el tamaño, forma o profundidad de la recesión no forman parte del sistema GRD y deben considerarse
+          únicamente en la planificación quirúrgica individual.
+        </p>
+
+        <div class="divider fine">
+          <b>Referencia bibliográfica (única)</b><br/>
+          Chambrone L, Avila‑Ortiz G. <i>Classification of gingival recession defects.</i> Journal of Periodontology.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const expectationMap = {
+      I: "Se anticipa cobertura radicular completa.",
+      II: "Se anticipa cobertura radicular parcial.",
+      III: "No se anticipa cobertura radicular."
+    };
+
+    const therapyMap = {
+      I: {
+        A: "Colgajo avanzado coronal o colgajo desplazado lateral.",
+        B: "Procedimiento bilaminar.",
+        C: "Injerto libre para aumento de encía adherida."
+      },
+      II: {
+        A: "Procedimiento bilaminar (alternativa).",
+        B: "Colgajo desplazado lateral (alternativa).",
+        C: "Procedimiento bilaminar o colgajo lateral (alternativas, especialmente en zona estética)."
+      },
+      III: {
+        A: "No indicada cirugía mucogingival con objetivo exclusivo de cobertura radicular.",
+        B: "Puede indicarse aumento del grosor gingival mediante procedimiento bilaminar.",
+        C: "Puede indicarse aumento de encía adherida mediante injerto libre."
+      }
+    };
+
+    function getSubtype(ag, gt) {
+      if (ag < 1) return "C";
+      return (gt >= 1) ? "A" : "B";
+    }
+
+    function getGRDType(interproxLoss, relation) {
+      if (!interproxLoss) return "I";
+      return (relation === "mid_more_apical") ? "II" : "III";
+    }
+
+    // UI
+    const surfaceEl = document.getElementById("surface");
+    const interproxLossEl = document.getElementById("interproxLoss");
+    const relationEl = document.getElementById("relation");
+    const relationBlockEl = document.getElementById("relationBlock");
+    const agEl = document.getElementById("ag");
+    const gtEl = document.getElementById("gt");
+
+    const btnClassify = document.getElementById("btnClassify");
+    const btnReset = document.getElementById("btnReset");
+
+    const errorsCard = document.getElementById("errors");
+    const errorsList = document.getElementById("errorsList");
+
+    const outputCard = document.getElementById("output");
+    const palatalWarning = document.getElementById("palatalWarning");
+    const finalCode = document.getElementById("finalCode");
+    const expectation = document.getElementById("expectation");
+    const therapy = document.getElementById("therapy");
+
+    function toggleRelation() {
+      relationBlockEl.classList.toggle("hidden", interproxLossEl.value !== "si");
+    }
+    interproxLossEl.addEventListener("change", toggleRelation);
+
+    function resetUI() {
+      surfaceEl.value = "vestibular";
+      interproxLossEl.value = "no";
+      relationEl.value = "mid_more_apical";
+      agEl.value = "";
+      gtEl.value = "";
+      toggleRelation();
+
+      errorsCard.classList.add("hidden");
+      outputCard.classList.add("hidden");
+      errorsList.innerHTML = "";
+      finalCode.textContent = "—";
+      expectation.textContent = "—";
+      therapy.textContent = "—";
+      palatalWarning.classList.add("hidden");
+    }
+
+    function validateInputs() {
+      const errs = [];
+      const agStr = agEl.value.trim();
+      const gtStr = gtEl.value.trim();
+      const ag = Number(agEl.value);
+      const gt = Number(gtEl.value);
+
+      if (agStr === "") errs.push("Introduce la encía adherida en mm.");
+      if (gtStr === "") errs.push("Introduce el grosor gingival en mm.");
+      if (agStr !== "" && (!Number.isFinite(ag) || ag < 0)) errs.push("La encía adherida debe ser un número ≥ 0.");
+      if (gtStr !== "" && (!Number.isFinite(gt) || gt < 0)) errs.push("El grosor gingival debe ser un número ≥ 0.");
+
+      return errs;
+    }
+
+    btnClassify.addEventListener("click", () => {
+      const errs = validateInputs();
+      if (errs.length > 0) {
+        errorsList.innerHTML = errs.map(e => `<li>${e}</li>`).join("");
+        errorsCard.classList.remove("hidden");
+        outputCard.classList.add("hidden");
+        return;
+      }
+
+      errorsCard.classList.add("hidden");
+
+      const ag = Number(agEl.value);
+      const gt = Number(gtEl.value);
+      const interproxLoss = (interproxLossEl.value === "si");
+      const relation = relationEl.value;
+
+      const grd = getGRDType(interproxLoss, relation);
+      const subtype = getSubtype(ag, gt);
+
+      finalCode.textContent = `GRD-${grd} ${subtype}`;
+      expectation.textContent = expectationMap[grd];
+      therapy.textContent = therapyMap[grd][subtype];
+
+      if (surfaceEl.value === "palatina") palatalWarning.classList.remove("hidden");
+      else palatalWarning.classList.add("hidden");
+
+      outputCard.classList.remove("hidden");
+    });
+
+    btnReset.addEventListener("click", resetUI);
+
+    // Init
+    resetUI();
+  </script>
+</body>
+</html>
